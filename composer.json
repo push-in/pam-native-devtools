@@ -1,6 +1,10 @@
 {
     "name": "pushinbr/pam-native-devtools",
     "description": "Deterministic temporal replay, state, network and frame diagnostics for PAM Native.",
+    "homepage": "https://pamphp.com/packages/native-devtools/",
+    "support": {
+        "docs": "https://pamphp.com/packages/native-devtools/"
+    },
     "type": "library",
     "license": "Apache-2.0",
     "require": {
