@@ -53,7 +53,7 @@ final class DevTools
             'message' => $error->getMessage(),
             'file' => $error->getFile(),
             'line' => $error->getLine(),
-            'trace' => mb_substr($error->getTraceAsString(), 0, 16_000),
+            'trace' => mb_substr(self::trace($error), 0, 16_000),
             'context' => $context,
         ]);
     }
@@ -166,6 +166,18 @@ final class DevTools
             $this->dropped++;
         }
         $this->timeline[] = $row;
+    }
+
+    /** The frames of getTraceAsString() without their arguments, which can hold credentials. */
+    private static function trace(Throwable $error): string
+    {
+        $lines = [];
+        foreach ($error->getTrace() as $index => $frame) {
+            $location = isset($frame['file']) ? $frame['file'].'('.($frame['line'] ?? 0).')' : '[internal function]';
+            $lines[] = '#'.$index.' '.$location.': '.($frame['class'] ?? '').($frame['type'] ?? '').$frame['function'].'()';
+        }
+        $lines[] = '#'.count($lines).' {main}';
+        return implode("\n", $lines);
     }
 
     private static function assertName(string $name): void

@@ -1,5 +1,23 @@
 # Changelog
 
+## Unreleased
+
+### Security
+
+- Redact more than the seven exact key names: a key now matches when its
+  normalized form (lower case, letters and digits only) contains a fragment of
+  Sentry's default denylist, so `access_token`, `refresh_token`, `client_secret`,
+  `X-Api-Key`, `Proxy-Authorization` and `PHPSESSID` no longer reach exports.
+- Redact the user information and sensitive query and fragment parameters of
+  URLs, including the network request URL.
+- Record error traces without call arguments.
+
+### Changed
+
+- `new Redactor($keys)` adds `$keys` to the defaults instead of replacing them.
+  Keys match as normalized substrings; `Redactor::DEFAULT_KEYS`,
+  `isSensitive()` and `url()` are public.
+
 ## 0.3.3 - 2026-12-02
 
 - Documentation links point to https://pamphp.com. No code changes.

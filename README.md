@@ -61,6 +61,18 @@ $replay->replay(static function (array $record): void {
 
 Sensitive keys are redacted recursively, object depth and collection size are bounded, strings are truncated, and the oldest records are discarded under pressure. The package complements PAM's native debug overlay and navigation timeline; it does not ship UI into production applications.
 
+### What is redacted
+
+- **Keys.** A value is replaced with `[redacted]` when its key, lower-cased and stripped of everything but letters and digits, contains one of `Redactor::DEFAULT_KEYS`: `password`, `passwd`, `mysqlpwd`, `secret`, `token`, `apikey`, `auth`, `credential`, `privatekey`, `session`, `sessid`, `cookie`, `csrf`, `xsrf`, `signature`. The list follows the default denylist of [Sentry's data scrubbing](https://docs.sentry.io/security-legal-pii/scrubbing/server-side-scrubbing/), so `access_token`, `X-Api-Key`, `apiKey`, `client_secret`, `Proxy-Authorization` and `PHPSESSID` all match. Values are not inspected, and integer keys never match.
+- **URLs.** In every string that is an absolute URL (the request URL, a `Location` header, an event field), the user information (`user:pass@`) is always redacted, and so is the value of each query or fragment parameter whose name matches the rule above: `https://api.example.test/token?client_secret=[redacted]&page=2`. Scheme, host, port and path stay.
+- **Errors.** `error()` records the frames of the trace (file, line, class and function) without their arguments.
+
+Matching by substring over-redacts a few harmless keys, such as `author` (`auth`) or `tokenizer` (`token`); that is the accepted trade-off. Add product keys with the constructor; they extend the defaults and match the same way:
+
+```php
+$tools = new DevTools(redactor: new Redactor(['pin', 'X-Tenant']));
+```
+
 <a id="platform-support"></a>
 ## <picture><img src=".github/assets/icons/grid.svg" width="22" height="22" alt=""></picture> Platform support
 
@@ -77,7 +89,7 @@ Sensitive keys are redacted recursively, object depth and collection size are bo
 | --- | --- |
 | `DevTools` | Record events, mutations, snapshots, frames, marks, measures, errors, and network work. |
 | `NetworkTransaction` | Complete, fail or cancel a captured request lifecycle. |
-| `Redactor` | Bound and recursively redact diagnostic values. |
+| `Redactor` | Bound diagnostic values and redact sensitive keys and URL parameters recursively. |
 | `TimelineRecording` | Validate and serialize the bounded, versioned replay artifact. |
 | `ReplaySession` | Step, seek, time travel to state, or replay the timeline deterministically. |
 | `RecordKind` / `NetworkState` | Typed diagnostic record states. |
