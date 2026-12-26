@@ -51,7 +51,10 @@ $assert(count($tools->timeline()) === 32 && $tools->metrics()['dropped'] === 13,
 echo "PASS temporal replay, redaction, frames, mutations and bounds\n";
 
 // A bug report must not carry the credentials of a token exchange (push-in/pam-team#1253).
+// Production php.ini (and setup-php) sets exception_string_param_max_len=0, which hides
+// arguments anyway; PAM keeps 15 characters, so the test does too.
 ini_set('zend.exception_ignore_args', '0');
+ini_set('zend.exception_string_param_max_len', '15');
 $login = static function (string $user, string $password): never {
     throw new RuntimeException('Login failed for '.$user);
 };
@@ -117,6 +120,7 @@ echo "PASS normalized substring key matching\n";
 
 $assert($redactor->url('https://example.test/a/b?x=1&token=T&y') === 'https://example.test/a/b?x=1&token=[redacted]&y', 'Bare parameters stay.');
 $assert($redactor->url('https://example.test/?access%5Ftoken=T&api+key=K') === 'https://example.test/?access%5Ftoken=[redacted]&api+key=[redacted]', 'Encoded parameter names are decoded before matching.');
+$assert($redactor->url('https://example.test/?api%5Fkey=K&pass%77ord=P') === 'https://example.test/?api%5Fkey=[redacted]&pass%77ord=[redacted]', 'Names only sensitive once decoded are redacted.');
 $assert($redactor->url('https://user@example.test:8443/p') === 'https://[redacted]@example.test:8443/p', 'User information without a password is redacted too.');
 $assert($redactor->url('https://example.test/token/abc') === 'https://example.test/token/abc', 'The path stays.');
 $assert($redactor->url('not a url ?token=T') === 'not a url ?token=T', 'A string that is not an absolute URL stays.');
