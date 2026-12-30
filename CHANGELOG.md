@@ -11,12 +11,21 @@
 - Redact the user information and sensitive query and fragment parameters of
   URLs, including the network request URL.
 - Record error traces without call arguments.
+- Redact `bearer` keys, and the URLs inside any string, such as an exception
+  or `fail()` message: `timeout for https://api.test/feed?access_token=[redacted]`.
+
+### Fixed
+
+- A network transaction that finished after other records were made broke
+  `exportJson()`, `recording()` and `replay()` with "Timeline recording
+  contains an invalid row.": the timeline now keeps records in id order.
 
 ### Changed
 
 - `new Redactor($keys)` adds `$keys` to the defaults instead of replacing them.
   Keys match as normalized substrings; `Redactor::DEFAULT_KEYS`,
-  `isSensitive()` and `url()` are public.
+  `isSensitive()`, `url()` and `text()` are public. Pass
+  `replaceDefaults: true` to match only your own keys.
 
 ## 0.3.3 - 2026-12-02
 

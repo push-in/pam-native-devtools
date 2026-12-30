@@ -63,8 +63,8 @@ Sensitive keys are redacted recursively, object depth and collection size are bo
 
 ### What is redacted
 
-- **Keys.** A value is replaced with `[redacted]` when its key, lower-cased and stripped of everything but letters and digits, contains one of `Redactor::DEFAULT_KEYS`: `password`, `passwd`, `mysqlpwd`, `secret`, `token`, `apikey`, `auth`, `credential`, `privatekey`, `session`, `sessid`, `cookie`, `csrf`, `xsrf`, `signature`. The list follows the default denylist of [Sentry's data scrubbing](https://docs.sentry.io/security-legal-pii/scrubbing/server-side-scrubbing/), so `access_token`, `X-Api-Key`, `apiKey`, `client_secret`, `Proxy-Authorization` and `PHPSESSID` all match. Values are not inspected, and integer keys never match.
-- **URLs.** In every string that is an absolute URL (the request URL, a `Location` header, an event field), the user information (`user:pass@`) is always redacted, and so is the value of each query or fragment parameter whose name matches the rule above: `https://api.example.test/token?client_secret=[redacted]&page=2`. Scheme, host, port and path stay.
+- **Keys.** A value is replaced with `[redacted]` when its key, lower-cased and stripped of everything but letters and digits, contains one of `Redactor::DEFAULT_KEYS`: `password`, `passwd`, `mysqlpwd`, `secret`, `token`, `apikey`, `auth`, `bearer`, `credential`, `privatekey`, `session`, `sessid`, `cookie`, `csrf`, `xsrf`, `signature`. The list follows the default denylist of [Sentry's data scrubbing](https://docs.sentry.io/security-legal-pii/scrubbing/server-side-scrubbing/), so `access_token`, `X-Api-Key`, `apiKey`, `client_secret`, `Proxy-Authorization` and `PHPSESSID` all match. Values are not inspected, and integer keys never match.
+- **URLs.** In every absolute URL of every string, whether the string is the URL (the request URL, a `Location` header, an event field) or contains it (an exception message, a `fail()` message), the user information (`user:pass@`) is always redacted, and so is the value of each query or fragment parameter whose name matches the rule above: `https://api.example.test/token?client_secret=[redacted]&page=2`. Scheme, host, port and path stay.
 - **Errors.** `error()` records the frames of the trace (file, line, class and function) without their arguments.
 
 Matching by substring over-redacts a few harmless keys, such as `author` (`auth`) or `tokenizer` (`token`); that is the accepted trade-off. Add product keys with the constructor; they extend the defaults and match the same way:
@@ -72,6 +72,12 @@ Matching by substring over-redacts a few harmless keys, such as `author` (`auth`
 ```php
 $tools = new DevTools(redactor: new Redactor(['pin', 'X-Tenant']));
 ```
+
+To match only your own keys, pass `replaceDefaults: true`: `new Redactor(['pin'], replaceDefaults: true)`.
+
+### Timeline order and size
+
+Records are kept in id order. A network transaction takes its id when `network()` starts it and is recorded when it completes, fails or is cancelled, at its start position. `TimelineRecording::fromJson()` accepts at most 8 MiB and 10,000 records; a large timeline with big bodies can export more than that, so keep the capacity and the recorded bodies small when the artifact must be imported again.
 
 <a id="platform-support"></a>
 ## <picture><img src=".github/assets/icons/grid.svg" width="22" height="22" alt=""></picture> Platform support
