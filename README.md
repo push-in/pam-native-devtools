@@ -65,6 +65,7 @@ Sensitive keys are redacted recursively, object depth and collection size are bo
 
 - **Keys.** A value is replaced with `[redacted]` when its key, lower-cased and stripped of everything but letters and digits, contains one of `Redactor::DEFAULT_KEYS`: `password`, `passwd`, `mysqlpwd`, `secret`, `token`, `apikey`, `auth`, `bearer`, `credential`, `privatekey`, `session`, `sessid`, `cookie`, `csrf`, `xsrf`, `signature`. The list follows the default denylist of [Sentry's data scrubbing](https://docs.sentry.io/security-legal-pii/scrubbing/server-side-scrubbing/), so `access_token`, `X-Api-Key`, `apiKey`, `client_secret`, `Proxy-Authorization` and `PHPSESSID` all match. Values are not inspected, and integer keys never match.
 - **URLs.** In every absolute URL of every string, whether the string is the URL (the request URL, a `Location` header, an event field) or contains it (an exception message, a `fail()` message), the user information (`user:pass@`) is always redacted, and so is the value of each query or fragment parameter whose name matches the rule above: `https://api.example.test/token?client_secret=[redacted]&page=2`. Scheme, host, port and path stay.
+- **String bodies.** A network body passed as a string is decoded by the `Content-Type` of its request or response: JSON (`application/json` or any `+json` type, with or without a `charset`) and forms (`application/x-www-form-urlencoded`) get the key rule above on their fields, and a form field value also gets the URL rule once decoded. The body is serialized again only when something was redacted, so `grant_type=password&username=u&password=[redacted]` keeps its format, and a body with nothing to hide stays byte for byte. String bodies of other types, and bodies that do not decode, are only scanned for URLs; pass the decoded array to have their keys redacted.
 - **Errors.** `error()` records the frames of the trace (file, line, class and function) without their arguments.
 
 Matching by substring over-redacts a few harmless keys, such as `author` (`auth`) or `tokenizer` (`token`); that is the accepted trade-off. Add product keys with the constructor; they extend the defaults and match the same way:
@@ -95,7 +96,7 @@ Records are kept in id order. A network transaction takes its id when `network()
 | --- | --- |
 | `DevTools` | Record events, mutations, snapshots, frames, marks, measures, errors, and network work. |
 | `NetworkTransaction` | Complete, fail or cancel a captured request lifecycle. |
-| `Redactor` | Bound diagnostic values and redact sensitive keys and URL parameters recursively. |
+| `Redactor` | Bound diagnostic values and redact sensitive keys, URL parameters and JSON or form string bodies recursively. |
 | `TimelineRecording` | Validate and serialize the bounded, versioned replay artifact. |
 | `ReplaySession` | Step, seek, time travel to state, or replay the timeline deterministically. |
 | `RecordKind` / `NetworkState` | Typed diagnostic record states. |

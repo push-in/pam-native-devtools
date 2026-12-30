@@ -92,6 +92,8 @@ final class DevTools
      */
     public function finishNetwork(NetworkTransaction $transaction, int $start, int $end, NetworkState $state, array $request, array $response): void
     {
+        $request = $this->redactBody($request);
+        $response = $this->redactBody($response);
         $this->append([
             'id' => $transaction->id,
             'kind' => RecordKind::Network->value,
@@ -100,6 +102,22 @@ final class DevTools
             'durationMs' => max(0.0, ($end - $start) / 1_000_000),
             'data' => $this->redactor->redact(['url' => $transaction->url, 'state' => $state->value, 'request' => $request, 'response' => $response]),
         ]);
+    }
+
+    /**
+     * A string body decoded by its Content-Type, so the fields of a JSON or
+     * form body are redacted like those of an array (Redactor::body()).
+     *
+     * @param array<string, mixed> $message
+     * @return array<string, mixed>
+     */
+    private function redactBody(array $message): array
+    {
+        if (array_key_exists('body', $message)) {
+            $headers = $message['headers'] ?? [];
+            $message['body'] = $this->redactor->body($message['body'], is_array($headers) ? $headers : []);
+        }
+        return $message;
     }
 
     /** @return list<array{id: int, kind: int, name: string, timestampNs: int, durationMs: float, data: mixed}> */
