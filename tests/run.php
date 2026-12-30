@@ -135,4 +135,25 @@ $tools->event('checkout', ['pin' => '1234', 'amount' => 10]);
 $assert(!str_contains($tools->exportJson(), '1234'), 'DevTools uses the configured redactor.');
 echo "PASS application keys extend the defaults\n";
 
-echo "5 tests, 0 failures\n";
+// A record name with a final line feed or DEL would forge a line in a log.
+$tools = new DevTools(32);
+foreach (["x\n", "x\x7f", "a\tb", "x\r", '', str_repeat('n', 161)] as $name) {
+    try {
+        $tools->event($name);
+        $assert(false, 'DevTools accepted the record name '.json_encode($name).'.');
+    } catch (InvalidArgumentException) {
+    }
+    $row = ['id' => 1, 'kind' => 1, 'name' => $name, 'timestampNs' => 1, 'durationMs' => 0.0, 'data' => null];
+    try {
+        TimelineRecording::fromJson((string) json_encode(['schemaVersion' => 2, 'metrics' => ['records' => 1, 'dropped' => 0], 'timeline' => [$row]]));
+        $assert(false, 'A recording with the record name '.json_encode($name).' was imported.');
+    } catch (InvalidArgumentException) {
+    }
+}
+$tools->event('ok');
+$tools->event('checkout.paid é ✓');
+$tools->event(str_repeat('n', 160));
+$assert(count(TimelineRecording::fromJson($tools->exportJson())->timeline) === 3, 'Names without control characters stay valid.');
+echo "PASS record names refuse control characters\n";
+
+echo "6 tests, 0 failures\n";
