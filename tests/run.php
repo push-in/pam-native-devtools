@@ -50,7 +50,7 @@ $assert(count($tools->timeline()) === 32 && $tools->metrics()['dropped'] === 13,
 
 echo "PASS temporal replay, redaction, frames, mutations and bounds\n";
 
-// A bug report must not carry the credentials of a token exchange (push-in/pam-team#1253).
+// A bug report must not carry the credentials of a token exchange.
 // Production php.ini (and setup-php) sets exception_string_param_max_len=0, which hides
 // arguments anyway; PAM keeps 15 characters, so the test does too.
 ini_set('zend.exception_ignore_args', '0');
@@ -124,7 +124,14 @@ $assert($redactor->url('https://example.test/?api%5Fkey=K&pass%77ord=P') === 'ht
 $assert($redactor->url('https://user@example.test:8443/p') === 'https://[redacted]@example.test:8443/p', 'User information without a password is redacted too.');
 $assert($redactor->url('https://example.test/token/abc') === 'https://example.test/token/abc', 'The path stays.');
 $assert($redactor->url('not a url ?token=T') === 'not a url ?token=T', 'A string that is not an absolute URL stays.');
-$assert($redactor->redact(['message' => 'see https://example.test/?code=1&token=T']) === ['message' => 'see https://example.test/?code=1&token=T'], 'Only strings that are URLs are rewritten.');
+$assert($redactor->url('https://example.test/feed?access_token=abc&page=2') === 'https://example.test/feed?access_token=[redacted]&page=2', 'access_token in a query string is redacted.');
+$assert(
+    $redactor->redact(['message' => 'see https://example.test/?code=1&token=T and "https://u:P@example.test/b#refresh_token=R".'])
+        === ['message' => 'see https://example.test/?code=1&token=[redacted] and "https://[redacted]@example.test/b#refresh_token=[redacted]".'],
+    'URLs inside text are redacted, and the text around them stays.',
+);
+$assert($redactor->text('no url, token=T') === 'no url, token=T', 'Text without a URL stays.');
+$assert($redactor->text('xhttps://example.test/?token=T') === 'xhttps://example.test/?token=[redacted]', 'A scheme glued to a word still starts at the scheme name.');
 echo "PASS URL user information, query and fragment redaction\n";
 
 $custom = new Redactor(['pin', 'X-Tenant']);
@@ -133,7 +140,60 @@ $assert(!(new Redactor())->isSensitive('userPin'), 'Extra keys belong to their i
 $tools = new DevTools(32, $custom);
 $tools->event('checkout', ['pin' => '1234', 'amount' => 10]);
 $assert(!str_contains($tools->exportJson(), '1234'), 'DevTools uses the configured redactor.');
+$only = new Redactor(['pin'], replaceDefaults: true);
+$assert($only->isSensitive('userPin') && !$only->isSensitive('password'), 'replaceDefaults matches only the given keys.');
 echo "PASS application keys extend the defaults\n";
+
+// Names seen in real exports that an exact-name list let through.
+$redactor = new Redactor();
+$payload = ['access_token' => 'S1', 'refresh_token' => 'S2', 'x-api-key' => 'S3', 'api-key' => 'S4', 'apiKey' => 'S5', 'bearer' => 'S6', 'page' => 2];
+$client = new class () {
+    public string $apiToken = 'S7';
+    public string $baseUrl = 'https://api.example.test/v1?access_token=S8&page=2';
+};
+$tools = new DevTools(32);
+$tools->snapshot('client', ['payload' => $payload, 'client' => $client]);
+$tools->error(new RuntimeException('cURL error 28: timeout for https://api.example.test/feed?access_token=S9&page=2'));
+$request = $tools->network('get', 'https://api.example.test/feed?access_token=S10&page=2');
+$request->fail('Could not resolve https://api.example.test/feed?refresh_token=S11');
+$json = $tools->exportJson();
+for ($secret = 1; $secret <= 11; $secret++) {
+    $assert(preg_match('/"S'.$secret.'\b|=S'.$secret.'\b/', $json) !== 1, 'S'.$secret.' must not reach the export: '.$json);
+}
+$assert(str_contains($json, 'feed?access_token=[redacted]&page=2') && str_contains($json, '"page":2'), 'What is not sensitive stays.');
+$assert(str_contains($json, 'cURL error 28: timeout for https://'), 'An exception message keeps its text.');
+echo "PASS credentials under common names, in objects and in messages\n";
+
+// A network transaction takes its id when it starts and is recorded when it
+// finishes: records made meanwhile must not break the export or the replay.
+$tools = new DevTools(32);
+$first = $tools->event('before');
+$slow = $tools->network('get', 'https://api.example.test/slow');
+$fast = $tools->network('get', 'https://api.example.test/fast');
+$between = $tools->event('meanwhile');
+$fast->complete(200);
+$slow->complete(200);
+$after = $tools->event('after');
+$ids = array_map(static fn (array $row): int => $row['id'], $tools->timeline());
+$assert($ids === [$first, $slow->id, $fast->id, $between, $after], 'The timeline is ordered by id: '.implode(',', $ids));
+$recording = TimelineRecording::fromJson($tools->exportJson());
+$assert(count($recording->timeline) === 5, 'An overlapping transaction exports and imports.');
+$seen = [];
+$tools->replay()->replay(static function (array $row) use (&$seen): void {
+    $seen[] = $row['id'];
+});
+$assert($seen === $ids, 'An overlapping transaction replays in order.');
+$tools->replay()->seekToId($slow->id);
+// Under pressure the oldest records go first, wherever a late row was inserted.
+$tools = new DevTools(32);
+$late = $tools->network('get', 'https://api.example.test/late');
+for ($index = 0; $index < 32; $index++) {
+    $tools->event('tick', $index);
+}
+$late->complete(200);
+$assert(count($tools->timeline()) === 32 && $tools->metrics()['dropped'] === 1 && $tools->metrics()['network'] === 0, 'A finished transaction older than every kept record is dropped.');
+$tools->exportJson();
+echo "PASS overlapping network transactions keep the timeline valid\n";
 
 // A record name with a final line feed or DEL would forge a line in a log.
 $tools = new DevTools(32);
@@ -156,4 +216,4 @@ $tools->event(str_repeat('n', 160));
 $assert(count(TimelineRecording::fromJson($tools->exportJson())->timeline) === 3, 'Names without control characters stay valid.');
 echo "PASS record names refuse control characters\n";
 
-echo "6 tests, 0 failures\n";
+echo "8 tests, 0 failures\n";

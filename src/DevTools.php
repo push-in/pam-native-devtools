@@ -158,14 +158,24 @@ final class DevTools
         return $id;
     }
 
-    /** @param array{id: int, kind: int, name: string, timestampNs: int, durationMs: float, data: mixed} $row */
+    /**
+     * Keeps the timeline ordered by id. A network transaction takes its id
+     * when it starts and is recorded when it finishes, so records made in
+     * between have higher ids: it goes in at its start, before them.
+     *
+     * @param array{id: int, kind: int, name: string, timestampNs: int, durationMs: float, data: mixed} $row
+     */
     private function append(array $row): void
     {
-        while (count($this->timeline) >= $this->capacity) {
+        $position = count($this->timeline);
+        while ($position > 0 && $this->timeline[$position - 1]['id'] > $row['id']) {
+            $position--;
+        }
+        array_splice($this->timeline, $position, 0, [$row]);
+        while (count($this->timeline) > $this->capacity) {
             array_shift($this->timeline);
             $this->dropped++;
         }
-        $this->timeline[] = $row;
     }
 
     /** The frames of getTraceAsString() without their arguments, which can hold credentials. */
