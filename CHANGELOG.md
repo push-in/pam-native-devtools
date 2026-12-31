@@ -30,6 +30,9 @@
   Keys match as normalized substrings; `Redactor::DEFAULT_KEYS`,
   `isSensitive()`, `url()`, `text()` and `body()` are public. Pass
   `replaceDefaults: true` to match only your own keys.
+- Record names refuse a final line feed and DEL (U+007F), like the other
+  control characters: `"x\n"` and `"x\x7f"` passed the check, so a name could
+  add a line to a log. `fromJson()` refuses them in an imported recording too.
 
 ## 0.3.3 - 2026-12-02
 

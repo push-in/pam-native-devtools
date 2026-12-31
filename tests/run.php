@@ -195,6 +195,27 @@ $assert(count($tools->timeline()) === 32 && $tools->metrics()['dropped'] === 1 &
 $tools->exportJson();
 echo "PASS overlapping network transactions keep the timeline valid\n";
 
+// A record name with a final line feed or DEL would forge a line in a log.
+$tools = new DevTools(32);
+foreach (["x\n", "x\x7f", "a\tb", "x\r", '', str_repeat('n', 161)] as $name) {
+    try {
+        $tools->event($name);
+        $assert(false, 'DevTools accepted the record name '.json_encode($name).'.');
+    } catch (InvalidArgumentException) {
+    }
+    $row = ['id' => 1, 'kind' => 1, 'name' => $name, 'timestampNs' => 1, 'durationMs' => 0.0, 'data' => null];
+    try {
+        TimelineRecording::fromJson((string) json_encode(['schemaVersion' => 2, 'metrics' => ['records' => 1, 'dropped' => 0], 'timeline' => [$row]]));
+        $assert(false, 'A recording with the record name '.json_encode($name).' was imported.');
+    } catch (InvalidArgumentException) {
+    }
+}
+$tools->event('ok');
+$tools->event('checkout.paid é ✓');
+$tools->event(str_repeat('n', 160));
+$assert(count(TimelineRecording::fromJson($tools->exportJson())->timeline) === 3, 'Names without control characters stay valid.');
+echo "PASS record names refuse control characters\n";
+
 // A body passed as the raw string of a login is decoded by its Content-Type.
 $tools = new DevTools(32);
 $login = $tools->network('POST', 'https://auth.example.test/oauth/token', ['Content-Type' => 'application/x-www-form-urlencoded'], 'grant_type=password&username=u&password=B1&redirect_uri=https%3A%2F%2Fapp.example.test%2Fcb%3Faccess_token%3DB6%26page%3D2');
@@ -225,4 +246,4 @@ $assert($redactor->body(['password' => 'x'], ['Content-Type' => 'application/jso
 $assert($redactor->body('{"a":[{"secret":"s"}],"n":1.0,"big":12345678901234567890}', ['CONTENT-TYPE' => 'application/problem+json']) === '{"a":[{"secret":"[redacted]"}],"n":1.0,"big":"12345678901234567890"}', 'Nested fields are redacted and numbers keep their value.');
 echo "PASS string bodies are redacted by their Content-Type\n";
 
-echo "8 tests, 0 failures\n";
+echo "9 tests, 0 failures\n";

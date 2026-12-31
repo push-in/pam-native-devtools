@@ -210,7 +210,7 @@ final class DevTools
 
     private static function assertName(string $name): void
     {
-        if (preg_match('/^[^\x00-\x1f]{1,160}$/u', $name) !== 1) {
+        if (preg_match(TimelineRecording::NAME_PATTERN, $name) !== 1) {
             throw new InvalidArgumentException('Invalid DevTools record name.');
         }
     }
