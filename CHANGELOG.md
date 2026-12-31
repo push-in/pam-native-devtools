@@ -13,6 +13,10 @@
 - Record error traces without call arguments.
 - Redact `bearer` keys, and the URLs inside any string, such as an exception
   or `fail()` message: `timeout for https://api.test/feed?access_token=[redacted]`.
+- Redact the fields of a network body passed as a string: a JSON
+  (`application/json`, `+json`) or `application/x-www-form-urlencoded` body
+  is decoded by its `Content-Type`, so the password of a login form and the
+  tokens of its JSON response no longer reach the export.
 
 ### Fixed
 
@@ -24,7 +28,7 @@
 
 - `new Redactor($keys)` adds `$keys` to the defaults instead of replacing them.
   Keys match as normalized substrings; `Redactor::DEFAULT_KEYS`,
-  `isSensitive()`, `url()` and `text()` are public. Pass
+  `isSensitive()`, `url()`, `text()` and `body()` are public. Pass
   `replaceDefaults: true` to match only your own keys.
 - Record names refuse a final line feed and DEL (U+007F), like the other
   control characters: `"x\n"` and `"x\x7f"` passed the check, so a name could

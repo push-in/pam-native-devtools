@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Pam\Native\DevTools;
 
+use JsonException;
+
 final readonly class Redactor
 {
     /**
@@ -126,16 +128,95 @@ final readonly class Redactor
         );
     }
 
-    private function parameters(string $parameters): string
+    /**
+     * A string body in the format its Content-Type header names, JSON
+     * (`application/json` or a `+json` type) or a form
+     * (`application/x-www-form-urlencoded`), with what redact() hides in the
+     * decoded value: `password=[redacted]&username=u`. The body is serialized
+     * again only when something was hidden; otherwise it stays byte for byte.
+     * Any other body, and a body that does not decode, is returned unchanged
+     * (redact() still redacts the URLs in a string).
+     *
+     * @param array<array-key, mixed> $headers
+     */
+    public function body(mixed $body, array $headers): mixed
+    {
+        if (!is_string($body) || $body === '') {
+            return $body;
+        }
+        $type = self::mediaType($headers);
+        if ($type === 'application/x-www-form-urlencoded') {
+            return $this->parameters($body, values: true);
+        }
+        if ($type !== 'application/json' && !str_ends_with($type, '+json')) {
+            return $body;
+        }
+        try {
+            $decoded = json_decode($body, true, 512, JSON_THROW_ON_ERROR | JSON_BIGINT_AS_STRING);
+        } catch (JsonException) {
+            return $body;
+        }
+        $redacted = $this->redact($decoded);
+        if ($redacted === $decoded) {
+            return $body;
+        }
+        return json_encode($redacted, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_PRESERVE_ZERO_FRACTION | JSON_INVALID_UTF8_SUBSTITUTE | JSON_PARTIAL_OUTPUT_ON_ERROR);
+    }
+
+    /**
+     * Redacts the value of each `name=value` pair whose decoded name is
+     * sensitive; with $values, also the URLs inside the decoded values (a
+     * form field such as `redirect_uri=https%3A%2F%2Fapp.test%2F%3Fcode%3D1`).
+     */
+    private function parameters(string $parameters, bool $values = false): string
     {
         $pairs = explode('&', $parameters);
         foreach ($pairs as $index => $pair) {
             $equals = strpos($pair, '=');
-            if ($equals !== false && $this->isSensitive(rawurldecode(str_replace('+', ' ', substr($pair, 0, $equals))))) {
+            if ($equals === false) {
+                continue;
+            }
+            if ($this->isSensitive(self::formDecode(substr($pair, 0, $equals)))) {
                 $pairs[$index] = substr($pair, 0, $equals + 1).self::REDACTED;
+                continue;
+            }
+            if ($values) {
+                $value = self::formDecode(substr($pair, $equals + 1));
+                $text = $this->text($value);
+                if ($text !== $value) {
+                    $pairs[$index] = substr($pair, 0, $equals + 1).str_replace(rawurlencode(self::REDACTED), self::REDACTED, rawurlencode($text));
+                }
             }
         }
         return implode('&', $pairs);
+    }
+
+    private static function formDecode(string $value): string
+    {
+        return rawurldecode(str_replace('+', ' ', $value));
+    }
+
+    /**
+     * The lower-case media type of the Content-Type header, without its
+     * parameters (`application/json; charset=utf-8` → `application/json`);
+     * '' when there is none. A header given as a list uses its first value.
+     *
+     * @param array<array-key, mixed> $headers
+     */
+    private static function mediaType(array $headers): string
+    {
+        foreach ($headers as $name => $value) {
+            if (!is_string($name) || strcasecmp(trim($name), 'content-type') !== 0) {
+                continue;
+            }
+            if (is_array($value)) {
+                $value = reset($value);
+            }
+            if (is_string($value)) {
+                return strtolower(trim(explode(';', $value, 2)[0]));
+            }
+        }
+        return '';
     }
 
     private static function normalize(string $key): string

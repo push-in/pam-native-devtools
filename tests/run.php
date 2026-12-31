@@ -216,4 +216,34 @@ $tools->event(str_repeat('n', 160));
 $assert(count(TimelineRecording::fromJson($tools->exportJson())->timeline) === 3, 'Names without control characters stay valid.');
 echo "PASS record names refuse control characters\n";
 
-echo "8 tests, 0 failures\n";
+// A body passed as the raw string of a login is decoded by its Content-Type.
+$tools = new DevTools(32);
+$login = $tools->network('POST', 'https://auth.example.test/oauth/token', ['Content-Type' => 'application/x-www-form-urlencoded'], 'grant_type=password&username=u&password=B1&redirect_uri=https%3A%2F%2Fapp.example.test%2Fcb%3Faccess_token%3DB6%26page%3D2');
+$login->complete(200, ['content-type' => 'application/json; charset=UTF-8'], '{"access_token":"B2","refresh_token":"B3","token_type":"Bearer","expires_in":3600,"scope":"a/b ü"}');
+$api = $tools->network('POST', 'https://api.example.test/v1', ['Content-Type' => ['application/vnd.api+json']], '{"data":{"attributes":{"apiKey":"B4","name":"n"}}}');
+$api->complete(201, ['Content-Type' => 'application/json'], '{"password": B5');
+$plain = $tools->network('POST', 'https://api.example.test/v2', ['Content-Type' => 'text/plain'], 'password=B7');
+$plain->complete(200, ['Content-Type' => 'application/json'], "{ \"ok\" : true,\n  \"path\": \"https:\\/\\/example.test\\/x\" }");
+$json = $tools->exportJson();
+foreach (['B1', 'B2', 'B3', 'B4', 'B6'] as $secret) {
+    $assert(!str_contains($json, $secret), $secret.' must not reach the export: '.$json);
+}
+$rows = $tools->timeline();
+$assert(
+    $at($rows, 0, 'data', 'request', 'body') === 'grant_type=password&username=u&password=[redacted]&redirect_uri=https%3A%2F%2Fapp.example.test%2Fcb%3Faccess_token%3D[redacted]%26page%3D2',
+    'A form body keeps its format, its other fields and the URL in a field without the token.',
+);
+$assert(
+    $at($rows, 0, 'data', 'response', 'body') === '{"access_token":"[redacted]","refresh_token":"[redacted]","token_type":"[redacted]","expires_in":3600,"scope":"a/b ü"}',
+    'A JSON body is serialized again with its sensitive fields redacted and the others intact.',
+);
+$assert($at($rows, 1, 'data', 'request', 'body') === '{"data":{"attributes":{"apiKey":"[redacted]","name":"n"}}}', 'A +json media type, given as a header list, is decoded too.');
+$assert($at($rows, 1, 'data', 'response', 'body') === '{"password": B5', 'A body that does not decode stays as it was.');
+$assert($at($rows, 2, 'data', 'request', 'body') === 'password=B7', 'A body of another type is only scanned for URLs.');
+$assert($at($rows, 2, 'data', 'response', 'body') === "{ \"ok\" : true,\n  \"path\": \"https:\\/\\/example.test\\/x\" }", 'A JSON body with nothing to hide stays byte for byte.');
+$redactor = new Redactor();
+$assert($redactor->body(['password' => 'x'], ['Content-Type' => 'application/json']) === ['password' => 'x'], 'body() leaves arrays to redact().');
+$assert($redactor->body('{"a":[{"secret":"s"}],"n":1.0,"big":12345678901234567890}', ['CONTENT-TYPE' => 'application/problem+json']) === '{"a":[{"secret":"[redacted]"}],"n":1.0,"big":"12345678901234567890"}', 'Nested fields are redacted and numbers keep their value.');
+echo "PASS string bodies are redacted by their Content-Type\n";
+
+echo "9 tests, 0 failures\n";
