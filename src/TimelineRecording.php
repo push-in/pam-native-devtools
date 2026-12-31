@@ -12,6 +12,15 @@ final readonly class TimelineRecording
     private const MAX_BYTES = 8_388_608;
     private const MAX_RECORDS = 10_000;
 
+    /**
+     * A record name: 1 to 160 characters, none of them a control character
+     * (U+0000-U+001F, U+007F). `D` keeps `$` from matching before a final
+     * line feed, so a name cannot add a line to a log.
+     *
+     * @internal
+     */
+    public const string NAME_PATTERN = '/^[^\x00-\x1f\x7f]{1,160}$/uD';
+
     /** @param list<array{id: int, kind: int, name: string, timestampNs: int, durationMs: float, data: mixed}> $timeline */
     public function __construct(public array $timeline, public int $dropped = 0)
     {
@@ -20,7 +29,7 @@ final readonly class TimelineRecording
         }
         $previousId = 0;
         foreach ($timeline as $row) {
-            if ($row['id'] <= $previousId || RecordKind::tryFrom($row['kind']) === null || preg_match('/^[^\x00-\x1f]{1,160}$/u', $row['name']) !== 1 || $row['timestampNs'] < 0 || !is_finite($row['durationMs']) || $row['durationMs'] < 0.0) {
+            if ($row['id'] <= $previousId || RecordKind::tryFrom($row['kind']) === null || preg_match(self::NAME_PATTERN, $row['name']) !== 1 || $row['timestampNs'] < 0 || !is_finite($row['durationMs']) || $row['durationMs'] < 0.0) {
                 throw new InvalidArgumentException('Timeline recording contains an invalid row.');
             }
             $previousId = $row['id'];
